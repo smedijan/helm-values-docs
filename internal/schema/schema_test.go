@@ -96,6 +96,52 @@ func TestParseSupportsAdditionalPropertiesAndLocalReferences(t *testing.T) {
 	}
 }
 
+func TestParseResolvesNestedLocalReference(t *testing.T) {
+	model, err := schema.Parse([]byte(`{
+		"properties":{"delivery":{"$ref":"#/definitions/config/properties/delivery"}},
+		"definitions":{"config":{"properties":{"delivery":{"type":"object","properties":{"enabled":{"type":"boolean"}}}}}}
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := model.Properties["delivery"].Properties["enabled"]; got == nil || len(got.Types) != 1 || got.Types[0] != "boolean" {
+		t.Fatalf("nested reference not resolved: %#v", got)
+	}
+}
+
+func TestParseResolvesEscapedLocalReference(t *testing.T) {
+	model, err := schema.Parse([]byte(`{
+		"properties":{"value":{"$ref":"#/definitions/a~1b/properties/a~0b"}},
+		"definitions":{"a/b":{"properties":{"a~b":{"type":"string"}}}}
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := model.Properties["value"]; len(got.Types) != 1 || got.Types[0] != "string" {
+		t.Fatalf("escaped reference not resolved: %#v", got)
+	}
+}
+
+func TestParseRejectsUnresolvedNestedLocalReference(t *testing.T) {
+	_, err := schema.Parse([]byte(`{
+		"properties":{"value":{"$ref":"#/definitions/config/properties/missing"}},
+		"definitions":{"config":{"properties":{}}}
+	}`))
+	if err == nil {
+		t.Fatal("Parse accepted an unresolved nested reference")
+	}
+}
+
+func TestParseRejectsInvalidPointerEscape(t *testing.T) {
+	_, err := schema.Parse([]byte(`{
+		"properties":{"value":{"$ref":"#/definitions/config/properties/a~2b"}},
+		"definitions":{"config":{"properties":{"a~2b":{"type":"string"}}}}
+	}`))
+	if err == nil {
+		t.Fatal("Parse accepted an invalid pointer escape")
+	}
+}
+
 func TestParseSupportsOneOfAndNot(t *testing.T) {
 	model, err := schema.Parse([]byte(`{
 		"oneOf":[{"type":"string","minLength":1},{"type":"object","additionalProperties":true}],

@@ -37,8 +37,28 @@ func parseObject(raw map[string]json.RawMessage, path string, definitions map[st
 			return nil, fmt.Errorf("schema %s: $ref must be a string", path)
 		}
 		if strings.HasPrefix(result.Reference, "#/definitions/") {
-			name := strings.TrimPrefix(result.Reference, "#/definitions/")
+			parts := strings.Split(strings.TrimPrefix(result.Reference, "#/definitions/"), "/")
+			for i, part := range parts {
+				for j := 0; j < len(part); j++ {
+					if part[j] == '~' {
+						if j+1 == len(part) || (part[j+1] != '0' && part[j+1] != '1') {
+							return nil, fmt.Errorf("schema %s: unresolved reference %q", path, result.Reference)
+						}
+						j++
+					}
+				}
+				parts[i] = strings.ReplaceAll(strings.ReplaceAll(part, "~1", "/"), "~0", "~")
+			}
+			name := parts[0]
 			definition, ok := definitions[name]
+			for _, part := range parts[1:] {
+				var object map[string]json.RawMessage
+				if !ok || json.Unmarshal(definition, &object) != nil {
+					ok = false
+					break
+				}
+				definition, ok = object[part]
+			}
 			if !ok {
 				return nil, fmt.Errorf("schema %s: unresolved reference %q", path, result.Reference)
 			}
